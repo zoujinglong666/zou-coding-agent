@@ -4,7 +4,7 @@
 
 - 后端：Python + FastAPI + SQLite + SSE（实时事件流）
 - 前端：原生 HTML/CSS/JS，零构建
-- 模型：任意 OpenAI 兼容接口（Kimi / DeepSeek / OpenAI 等）
+- 模型：默认接入 DeepSeek（OpenAI 兼容接口，`deepseek-chat`）；也可配其他 OpenAI 兼容服务
 
 ## 快速开始
 
@@ -14,11 +14,19 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
 cp .env.example .env
-# 编辑 .env，填 ZOU_AGENT_LLM_BASE_URL / ZOU_AGENT_LLM_API_KEY / ZOU_AGENT_LLM_MODEL
+# 编辑 .env，填入 DeepSeek API Key：ZOU_AGENT_LLM_API_KEY=sk-...
+# 默认已是：ZOU_AGENT_LLM_BASE_URL=https://api.deepseek.com / ZOU_AGENT_LLM_MODEL=deepseek-chat
 
 python -m backend.main
 # 打开 http://127.0.0.1:8000
 ```
+
+### DeepSeek 配置说明
+
+- `ZOU_AGENT_LLM_BASE_URL=https://api.deepseek.com`（客户端请求 `/chat/completions`）
+- `ZOU_AGENT_LLM_MODEL=deepseek-chat`（支持 function calling / 工具调用，推荐）
+- `deepseek-reasoner` 也可填入，但推理模型返回较慢且会带 `reasoning_content`，编码 Agent 场景优先 `deepseek-chat`
+- 若账户余额不足，客户端会返回「HTTP 402 余额不足」并在任务中标记 failed，不会伪装成功
 
 ## 使用方式
 

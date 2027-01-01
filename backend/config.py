@@ -37,9 +37,9 @@ class Settings:
         root = root or Path(__file__).resolve().parent.parent
         _load_dotenv(root / ".env")
         return cls(
-            llm_base_url=os.getenv("ZOU_AGENT_LLM_BASE_URL", ""),
+            llm_base_url=os.getenv("ZOU_AGENT_LLM_BASE_URL", "https://api.deepseek.com"),
             llm_api_key=os.getenv("ZOU_AGENT_LLM_API_KEY", ""),
-            llm_model=os.getenv("ZOU_AGENT_LLM_MODEL", ""),
+            llm_model=os.getenv("ZOU_AGENT_LLM_MODEL", "deepseek-chat"),
             llm_timeout_seconds=float(os.getenv("ZOU_AGENT_LLM_TIMEOUT_SECONDS", "120")),
             db_path=os.getenv("ZOU_AGENT_DB_PATH", str(root / "agent_state" / "agent.sqlite")),
             host=os.getenv("ZOU_AGENT_HOST", "127.0.0.1"),

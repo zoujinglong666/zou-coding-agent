@@ -45,7 +45,6 @@ class OpenAICompatClient:
         }
         if tools:
             payload["tools"] = tools
-            payload["tool_choice"] = "auto"
         headers = {"Content-Type": "application/json"}
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"

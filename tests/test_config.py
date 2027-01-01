@@ -23,6 +23,8 @@ def test_settings_from_env_and_defaults(monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
     defaults = Settings.from_env(tmp_path)
     assert defaults.host == "127.0.0.1"
+    assert defaults.llm_base_url == "https://api.deepseek.com"
+    assert defaults.llm_model == "deepseek-chat"
     assert defaults.port == 8000
     assert defaults.coder_max_steps == 12
     assert defaults.max_review_rounds == 2
