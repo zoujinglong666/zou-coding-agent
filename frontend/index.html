@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>zou-coding-agent</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="logo">Z</div>
+        <div>
+          <div class="brand-title">zou-coding-agent</div>
+          <div class="brand-sub">多智能体自主编码</div>
+        </div>
+      </div>
+
+      <form id="session-form" class="card">
+        <div class="card-title">新建会话</div>
+        <label>工作区路径
+          <input id="workspace" name="workspace_path" placeholder="/path/to/repo" required />
+        </label>
+        <label>标题（可选）
+          <input id="session-title" name="title" placeholder="例如：修复登录回归" />
+        </label>
+        <button type="submit" class="primary">创建会话</button>
+      </form>
+
+      <div class="section-label">会话列表</div>
+      <div id="session-list" class="session-list"></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div id="active-title" class="active-title">未选择会话</div>
+          <div id="active-workspace" class="active-workspace"></div>
+        </div>
+        <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">未连接</span></div>
+      </header>
+
+      <section id="timeline" class="timeline">
+        <div class="empty">在左侧创建或选择会话，然后输入任务目标。</div>
+      </section>
+
+      <form id="task-form" class="composer">
+        <textarea id="goal" rows="2" placeholder="输入编码任务目标，例如：给 utils.py 的 add 函数补参数校验并写单测"></textarea>
+        <button type="submit" class="primary">发送任务</button>
+      </form>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

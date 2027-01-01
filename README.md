@@ -1,1 +1,87 @@
 # zou-coding-agent
+
+多智能体自主编码 Agent：在网页里指定一个本地仓库和任务目标，由 **Planner / Coder / Reviewer** 三个角色协作完成「拆解 → 改代码/跑命令 → 审查 → 修复」，危险操作会挂起等待你在网页里确认。
+
+- 后端：Python + FastAPI + SQLite + SSE（实时事件流）
+- 前端：原生 HTML/CSS/JS，零构建
+- 模型：任意 OpenAI 兼容接口（Kimi / DeepSeek / OpenAI 等）
+
+## 快速开始
+
+```bash
+cd zou-coding-agent
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env
+# 编辑 .env，填 ZOU_AGENT_LLM_BASE_URL / ZOU_AGENT_LLM_API_KEY / ZOU_AGENT_LLM_MODEL
+
+python -m backend.main
+# 打开 http://127.0.0.1:8000
+```
+
+## 使用方式
+
+1. 左侧输入本地仓库绝对路径，创建会话。
+2. 在底部输入任务目标，例如「给 app/utils.py 的 parse 函数补参数校验并写单测」。
+3. 页面实时显示 Planner 计划、Coder 工具调用、Reviewer 审查结论。
+4. 遇到 `rm`、`git push`、安装依赖等需要确认的命令，页面出现审批卡片：
+   - 批准：继续执行原命令；
+   - 拒绝：Agent 收到拒绝结果并改走安全方案或说明原因。
+
+## 代码分层（严格）
+
+依赖方向固定为 `api → application → domain`，`infrastructure` 只实现 `application/ports.py` 中的端口，`backend/main.py` 是唯一的组装入口（组合根）。
+
+```
+backend/
+├── api/              # 接口层：FastAPI 路由、请求响应 schema、SSE
+├── application/      # 应用层：编排状态机、角色 Agent、端口协议
+│   ├── agents/       # Planner / Coder / Reviewer
+│   ├── orchestrator.py
+│   ├── ports.py      # LLM / ToolExecutor / SessionStore 协议
+│   └── prompts.py
+├── domain/           # 领域层：纯模型、枚举、路径/命令策略、错误（无 I/O、无三方依赖）
+├── infrastructure/   # 基础设施层：SQLite 存储、OpenAI 兼容客户端、工具执行器
+├── config.py         # 环境配置
+└── main.py           # 组合根（唯一允许跨层组装的地方）
+frontend/             # 单页前端（index.html / styles.css / app.js）
+tests/                # 分层守卫 + 策略 + 工具 + 编排 + API 测试
+```
+
+分层规则由 `tests/test_layering.py` 用 AST 强制校验：
+
+| 层 | 可依赖 | 禁止依赖 |
+|---|---|---|
+| `domain` | 仅标准库与自身 | 任何其他层、任何三方库 |
+| `application` | `domain`、自身 | `infrastructure`、`api`、fastapi/httpx/sqlite3 |
+| `infrastructure` | `domain`、`application`（仅端口） | `api`、fastapi |
+| `api` | `domain`、`application`、自身 | `infrastructure`、httpx/sqlite3 |
+| `main.py` / `config.py` | 全部（组合根） | — |
+
+> 简单说：业务判断和编排在 `application`，纯规则在 `domain`，外部世界（HTTP/DB/子进程）都在 `infrastructure`，`api` 只做协议转换。
+
+## 安全模型
+
+- **路径围栏**：所有文件工具只能访问选定仓库内部，拒绝绝对越界路径、`..`、`~`。
+- **命令分级**：
+  - `safe`（`ls`、只读 `git`、`pytest`、`python -m pytest` 等）自动执行；
+  - `confirm`（`rm`、`git push`、安装依赖、联网、绝对路径/复杂 shell 等）挂起为审批；
+  - `forbidden`（`sudo`、`mkfs`、`rm -rf /`、`curl | sh` 等）永久禁止，即使批准也不执行。
+- **审批持久化**：挂起的操作与 Agent 上下文落 SQLite，重启后可继续恢复。
+- **事件可回溯**：所有计划、工具调用、审批、结论都写入 `events` 表并可通过 SSE 回放。
+
+## 测试
+
+```bash
+python3 -X utf8 -m pytest -q
+```
+
+覆盖：分层依赖守卫、路径围栏、命令分级、工具读写/搜索/命令/审批、编排全流程（计划→编码→审查→修复）、危险命令挂起/批准/拒绝恢复、API 冒烟。
+
+## 当前边界（后续可扩展）
+
+- 子 Agent 目前按子任务串行执行，尚未做并行调度与依赖图。
+- 审批仅覆盖 `run_command`，写文件在仓库内自动执行（符合当前策略）。
+- 前端未做会话删除、历史任务切换、diff 高亮。
+- 未实现 token 预算与上下文自动压缩。
