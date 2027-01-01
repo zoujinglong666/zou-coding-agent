@@ -57,3 +57,33 @@ async def test_forbidden_command_never_runs(tmp_path, registry):
     res = await registry.execute("run_command", {"command": "sudo rm -rf /"}, str(tmp_path), approved=True)
     assert not res.ok
     assert "禁止" in res.error
+
+
+async def test_command_timeout_is_reported(tmp_path, registry):
+    res = await registry.execute(
+        "run_command", {"command": "sleep 3", "timeout_seconds": 1}, str(tmp_path), approved=True
+    )
+    assert not res.ok
+    assert "超时" in res.error
+
+
+async def test_git_diff_handles_non_repo_and_modified_file(tmp_path, registry):
+    res = await registry.execute("git_diff", {}, str(tmp_path))
+    assert res.ok and "不是 git 仓库" in res.output
+
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    def git(*args):
+        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+    git("init")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    (repo / "a.txt").write_text("v1")
+    git("add", "a.txt")
+    git("commit", "-m", "init")
+    (repo / "a.txt").write_text("v2")
+    res = await registry.execute("git_diff", {}, str(repo))
+    assert res.ok and "+v2" in res.output and "-v1" in res.output

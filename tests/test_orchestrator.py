@@ -39,8 +39,8 @@ class FakeLLM:
         return self.script[role].popleft()
 
 
-def build_orchestrator(tmp_path, script):
-    db = tmp_path / "agent.sqlite"
+def build_orchestrator(tmp_path, script, *, db_path=None, max_steps: int = 6):
+    db = db_path or (tmp_path / "agent.sqlite")
     store = SqliteStore(db)
     llm = FakeLLM(script)
     executor = ToolRegistry(default_command_timeout=5)
@@ -49,12 +49,12 @@ def build_orchestrator(tmp_path, script):
         llm=llm,
         executor=executor,
         planner=Planner(llm),
-        coder=Coder(llm, executor, max_steps=6),
+        coder=Coder(llm, executor, max_steps=max_steps),
         reviewer=Reviewer(llm),
         max_review_rounds=2,
     )
     workspace = tmp_path / "repo"
-    workspace.mkdir()
+    workspace.mkdir(exist_ok=True)
     session = orch.create_session(str(workspace), "测试会话")
     return orch, session, workspace, store
 
@@ -181,3 +181,51 @@ async def test_reviewer_rejection_triggers_fix_round(tmp_path):
     assert (workspace / "a.txt").read_text() == "v2"
     assert len(task.plan) == 2
     assert "已按审查意见修改" in task.final_answer
+
+
+@pytest.mark.asyncio
+async def test_max_steps_stops_coder_loop(tmp_path):
+    script = {
+        "planner": [PLAN],
+        "coder": [
+            LLMResponse(tool_calls=[LLMToolCall("c1", "list_dir", {"path": "."})]),
+            LLMResponse(tool_calls=[LLMToolCall("c2", "list_dir", {"path": "."})]),
+        ],
+        "reviewer": [LLMResponse(content='{"approved": true, "feedback": "通过"}')],
+    }
+    orch, session, workspace, store = build_orchestrator(tmp_path, script, max_steps=2)
+    task = await orch.start_task(session.id, "一直调用工具")
+
+    assert task.status == TaskStatus.DONE
+    assert "最大工具调用步数" in task.final_answer
+
+
+@pytest.mark.asyncio
+async def test_pending_approval_survives_orchestrator_restart(tmp_path):
+    db_path = tmp_path / "shared.sqlite"
+    script1 = {
+        "planner": [PLAN],
+        "coder": [LLMResponse(tool_calls=[LLMToolCall("c1", "run_command", {"command": "rm victim.txt"})])],
+        "reviewer": [],
+    }
+    orch1, session, workspace, store1 = build_orchestrator(tmp_path, script1, db_path=db_path)
+    victim = workspace / "victim.txt"
+    victim.write_text("x")
+
+    task = await orch1.start_task(session.id, "删除 victim.txt")
+    assert task.status == TaskStatus.WAITING_APPROVAL
+    approval = orch1.list_approvals(session.id, ApprovalStatus.PENDING)[0]
+    store1.close()
+
+    # New process/store/orchestrator instance resumes from persisted state.
+    script2 = {
+        "coder": [LLMResponse(content="重启后已完成删除")],
+        "reviewer": [LLMResponse(content='{"approved": true, "feedback": "通过"}')],
+    }
+    orch2, _, _, store2 = build_orchestrator(tmp_path, script2, db_path=db_path)
+    resumed = await orch2.resolve_approval(approval.id, True)
+
+    assert resumed.status == TaskStatus.DONE
+    assert not victim.exists()
+    assert "重启后已完成删除" in resumed.final_answer
+    store2.close()

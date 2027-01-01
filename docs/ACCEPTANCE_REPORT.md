@@ -1,0 +1,40 @@
+# 验收与测试报告
+
+日期：2027-01-01
+
+## 结果
+
+- `python3 -X utf8 -m pytest -q`：**37 passed**（约 2.6s）
+- `python3 -X utf8 -m compileall -q backend`：通过
+- `node --check frontend/app.js`：语法通过
+- 真实 `python -m backend.main` 启动冒烟：`/api/health` 200、`/` 返回前端页面、`/static/app.js` 200、`/api/sessions` 200
+
+## 已验收功能清单
+
+| 功能 | 验证方式 | 结果 |
+|---|---|---|
+| 严格分层依赖方向 | `tests/test_layering.py` AST 扫描 | 通过 |
+| domain 层纯函数与策略 | `tests/test_policy.py` | 通过 |
+| 路径围栏（`..`/绝对路径/`~`） | `tests/test_policy.py` + `tests/test_tools.py` | 通过 |
+| 命令三级分类 safe/confirm/forbidden | `tests/test_policy.py` + `tests/test_tools.py` | 通过 |
+| 文件工具读/写/编辑/列目录/搜索 | `tests/test_tools.py` | 通过 |
+| 命令超时、退出码、git diff | `tests/test_tools.py` | 通过 |
+| Planner→Coder→Reviewer 完整流程 | `tests/test_orchestrator.py` + `tests/test_acceptance_api.py` | 通过 |
+| 审查不通过追加修复轮次 | `tests/test_orchestrator.py` | 通过 |
+| 危险命令挂起审批、批准后继续 | `tests/test_orchestrator.py` + API 验收 | 通过 |
+| 拒绝命令后不执行、Agent 收到拒绝 | `tests/test_orchestrator.py` + API 验收 | 通过 |
+| 禁止命令即使批准也不执行 | `tests/test_orchestrator.py` + `tests/test_tools.py` | 通过 |
+| 审批挂起状态跨 Orchestrator/进程重启恢复 | `tests/test_orchestrator.py` | 通过 |
+| Coder 最大步数保护 | `tests/test_orchestrator.py` | 通过 |
+| 模型失败 → 任务 failed + 事件可查 | `tests/test_acceptance_api.py` | 通过 |
+| Session/Task/Approval REST 接口 | `tests/test_acceptance_api.py` + `tests/test_api.py` | 通过 |
+| 参数校验与 404/400/422 | `tests/test_acceptance_api.py` | 通过 |
+| SSE 实时事件流（真实 uvicorn + httpx 流式） | `tests/test_acceptance_api.py` | 通过 |
+| 前端静态页面/JS/CSS 可访问 | `tests/test_acceptance_api.py` + 启动冒烟 | 通过 |
+| 配置加载与 .env 不覆盖已有环境变量 | `tests/test_config.py` | 通过 |
+
+## 未覆盖 / 说明
+
+- 未使用真实模型 API 端到端跑一次（环境未配置 `ZOU_AGENT_LLM_API_KEY`）；模型交互由脚本化 FakeLLM 覆盖协议与分支。
+- 前端未做真实浏览器点击自动化，仅做静态可达、JS 语法与接口契约验证。
+- 已知后续项：子 Agent 并行调度、写文件确认模式、token 预算与上下文压缩、前端 diff 高亮。
