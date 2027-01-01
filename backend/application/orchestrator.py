@@ -128,6 +128,16 @@ class Orchestrator:
         await self.run_task(task.id)
         return self.get_task(task.id)
 
+    def mark_cancelled(self, task_id: str) -> None:
+        """Best-effort cancellation: mark a non-terminal task as cancelled."""
+        task = self._store.get_task(task_id)
+        if task is None or task.status in {TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED}:
+            return
+        task.status = TaskStatus.CANCELLED
+        task.runtime.pop("pending", None)
+        task.updated_at = _now()
+        self._store.update_task(task)
+
     async def resolve_approval(self, approval_id: str, approved: bool) -> Task:
         approval = self._store.get_approval(approval_id)
         if approval is None:

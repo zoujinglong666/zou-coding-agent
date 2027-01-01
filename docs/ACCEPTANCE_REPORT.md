@@ -4,7 +4,7 @@
 
 ## 结果
 
-- `python3 -X utf8 -m pytest -q`：**37 passed**（约 2.6s）
+- `python3 -X utf8 -m pytest -q`：**51 passed**（约 9s）
 - `python3 -X utf8 -m compileall -q backend`：通过
 - `node --check frontend/app.js`：语法通过
 - 真实 `python -m backend.main` 启动冒烟：`/api/health` 200、`/` 返回前端页面、`/static/app.js` 200、`/api/sessions` 200
@@ -40,6 +40,15 @@
 - 自动化验收：`tests/test_closed_loop_demo.py`
 - 实跑结果：19 个事件完整串起（含 `approval.requested → approval.resolved`），`rm stale_tmp.txt` 被正确挂起并经批准执行，目标项目测试 `5 passed`，Reviewer 审查通过，`task.completed`
 - 该演示也已纳入 `pytest` 全量（38 passed）
+
+## CodeBuddy IDE 适配与一键还原
+
+- 适配器：`backend/api/acp_harness.py` + `backend/acp_main.py`（ACP v2 stdio JSON-RPC）
+- 切换脚本：`scripts/codebuddy_switch.py`（`status` / `doctor` / `install` / `restore`）
+- 协议验收：`tests/test_acp_protocol.py` 使用 CodeBuddy 自带 `@tencent-ai/agent-harness` Client 连接适配器，完成完整单轮（plan/tool updates/permission 反向请求/idle），并验证目标 mock 项目被正确修改、测试通过
+- 切换验收：`tests/test_codebuddy_switch.py` 验证 install → status → restore 往返、权限保持、幂等、备份篡改时拒绝还原
+- 本机只读检查：`status` 找到 CodeBuddy CN 1.122.1 的 harness 入口，`doctor` 握手 OK
+- 未在本机实际 `install`：当前 `.env` 的 DeepSeek API Key 为空，待用户填 Key 后执行 install 并重启 CodeBuddy IDE
 
 ## 未覆盖 / 说明
 

@@ -20,6 +20,7 @@
 3. **新增工具**：在 `infrastructure/tools.py` 注册 schema 与实现，不得绕过策略层；对应补测试。
 4. **测试先行**：改动后运行 `python3 -X utf8 -m pytest -q`，全部通过才提交。
 5. **禁止在 handler/路由里写业务编排逻辑**：编排只放 `application/orchestrator.py`，路由只调 `app.state.orchestrator` 的公开方法。
+6. **CodeBuddy 接入**：`backend/api/acp_harness.py` 是 ACP v2 stdio 适配层，只依赖 application/domain；`backend/acp_main.py` 是 ACP 模式组合根；切换脚本 `scripts/codebuddy_switch.py` 必须先备份原始文件、校验 sha256 后才能 restore，禁止绕过备份直接改写 CodeBuddy 安装目录。
 
 ## 目录
 

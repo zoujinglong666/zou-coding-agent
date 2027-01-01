@@ -89,6 +89,31 @@ python3 scripts/demo_closed_loop.py
 
 脚本会复制一份 `mock_project` 到临时工作区并初始化 git，启动真实 FastAPI 服务，通过 HTTP API + SSE 驱动完整流程：Planner 拆成两个子任务 → Coder 读/改 `calculator.py` → 跑测试 → `rm stale_tmp.txt` 触发审批挂起 → 卡上批准后继续 → 复跑测试 → Reviewer 审 diff 通过 → `task.completed`。最后校验目标项目测试全部通过、临时文件被清理、diff 含修复内容。
 
+## 替换 CodeBuddy IDE 底层编程智能体（可一键还原）
+
+`zou-coding-agent` 实现了 CodeBuddy 内置 `@tencent-ai/agent-harness` 的 ACP v2 stdio 协议适配器（`backend/api/acp_harness.py` + `backend/acp_main.py`），并附带带回滚的切换脚本 `scripts/codebuddy_switch.py`。
+
+```bash
+# 只读检查：目标位置、当前状态、适配器握手
+python3 scripts/codebuddy_switch.py status
+python3 scripts/codebuddy_switch.py doctor
+
+# 切换：自动备份 CodeBuddy 原始 harness 入口，写入 shim（装好后重启 CodeBuddy IDE）
+# 注意：先在 .env 填好 DeepSeek API Key，否则 CodeBuddy 对话会报模型未配置
+python3 scripts/codebuddy_switch.py install
+
+# 一键还原：把原始 harness 文件写回并校验 sha256（还原后重启 CodeBuddy IDE）
+python3 scripts/codebuddy_switch.py restore
+```
+
+- 备份位置：`~/.zou-coding-agent/codebuddy-switch/backups/<时间戳>/agent-harness.js.original`，附 `manifest.json`（原始 sha256、权限、时间）
+- 还原前会校验备份文件 sha256，校验失败会中止，不会把损坏文件写回
+- 支持重复执行：重复 `install` / `restore` 都是幂等的
+- 适配范围：CodeBuddy IDE 启动的 stdio agent harness 入口。模型审批流通过 ACP 反向 `session/request_permission` 弹到 CodeBuddy 界面（允许本次 / 拒绝），拒绝则不会执行危险命令
+- 注意：CodeBuddy 应用自动更新可能覆盖 shim；更新后重新执行 `install` 即可（如状态不一致可先 `restore`）
+
+协议适配已用 CodeBuddy 自带客户端库（`@tencent-ai/agent-harness` 的 `createClient`）做过完整单轮验收：真实客户端连接我们的适配器，跑完 `initialize → session/new → session/prompt → tool updates → permission 请求 → state_update idle`，并校验目标项目测试通过。
+
 ## 测试
 
 ```bash
