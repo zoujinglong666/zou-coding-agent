@@ -71,6 +71,16 @@ tests/                # 分层守卫 + 策略 + 工具 + 编排 + API 测试
 - **审批持久化**：挂起的操作与 Agent 上下文落 SQLite，重启后可继续恢复。
 - **事件可回溯**：所有计划、工具调用、审批、结论都写入 `events` 表并可通过 SSE 回放。
 
+## 闭环演示（无需 API Key）
+
+仓库自带一个 mock 目标项目 `mock_project/`（有除零 bug 和待清理临时文件）与脚本化 MockLLM 演示：
+
+```bash
+python3 scripts/demo_closed_loop.py
+```
+
+脚本会复制一份 `mock_project` 到临时工作区并初始化 git，启动真实 FastAPI 服务，通过 HTTP API + SSE 驱动完整流程：Planner 拆成两个子任务 → Coder 读/改 `calculator.py` → 跑测试 → `rm stale_tmp.txt` 触发审批挂起 → 卡上批准后继续 → 复跑测试 → Reviewer 审 diff 通过 → `task.completed`。最后校验目标项目测试全部通过、临时文件被清理、diff 含修复内容。
+
 ## 测试
 
 ```bash

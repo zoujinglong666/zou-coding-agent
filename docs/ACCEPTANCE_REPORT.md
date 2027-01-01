@@ -33,6 +33,14 @@
 | 前端静态页面/JS/CSS 可访问 | `tests/test_acceptance_api.py` + 启动冒烟 | 通过 |
 | 配置加载与 .env 不覆盖已有环境变量 | `tests/test_config.py` | 通过 |
 
+## Mock 项目闭环演示
+
+- 目标仓库：`mock_project/`（`calculator.py` 除零 bug + 失败测试 + `stale_tmp.txt`）
+- 演示脚本：`scripts/demo_closed_loop.py`（真实 HTTP/SSE/SQLite/沙箱/审批链路，仅 LLM 为脚本化 MockLLM）
+- 自动化验收：`tests/test_closed_loop_demo.py`
+- 实跑结果：19 个事件完整串起（含 `approval.requested → approval.resolved`），`rm stale_tmp.txt` 被正确挂起并经批准执行，目标项目测试 `5 passed`，Reviewer 审查通过，`task.completed`
+- 该演示也已纳入 `pytest` 全量（38 passed）
+
 ## 未覆盖 / 说明
 
 - 未使用真实模型 API 端到端跑一次（环境未配置 `ZOU_AGENT_LLM_API_KEY`）；模型交互由脚本化 FakeLLM 覆盖协议与分支。
