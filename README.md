@@ -89,6 +89,39 @@ python3 scripts/demo_closed_loop.py
 
 脚本会复制一份 `mock_project` 到临时工作区并初始化 git，启动真实 FastAPI 服务，通过 HTTP API + SSE 驱动完整流程：Planner 拆成两个子任务 → Coder 读/改 `calculator.py` → 跑测试 → `rm stale_tmp.txt` 触发审批挂起 → 卡上批准后继续 → 复跑测试 → Reviewer 审 diff 通过 → `task.completed`。最后校验目标项目测试全部通过、临时文件被清理、diff 含修复内容。
 
+## CLI 使用（像 Claude Code 一样在任意工程目录运行）
+
+安装 CLI（链接到 `~/.local/bin/zou-agent`，该目录在你的 PATH 中）：
+
+```bash
+cd /Users/zou/Documents/zou-coding-agent
+python3 scripts/install_cli.py
+# 卸载：python3 scripts/install_cli.py --uninstall
+```
+
+在你的任意工程目录里使用：
+
+```bash
+cd /path/to/your-project
+
+# 一次性任务
+zou-agent "给 utils.py 的 parse 函数补参数校验并写单测"
+
+# 交互模式（多轮追问，输入 /exit 退出）
+zou-agent
+
+# 指定工程目录
+zou-agent -C /path/to/your-project "修复登录回归"
+
+# 自动批准需要确认的命令（谨慎使用；默认在终端弹 y/N 确认）
+zou-agent -y "跑测试并清理临时文件"
+```
+
+- 内置模型审批：`rm`、`git push`、安装依赖等命令默认在终端打印 `[confirm]` 并询问 `允许执行? [y/N]`；非交互 stdin 默认拒绝
+- 实时输出 `[plan]` `[tool]` `[OK]/[ERR]` `[coder]` `[review]` `[done]` 事件
+- 配置：环境变量 > 当前工程 `.env` > `~/.zou-coding-agent/.env` > 本仓库 `.env`；默认状态库在 `~/.zou-coding-agent/agent.sqlite`
+- 入口实现：`backend/api/cli.py`（接口层）+ `backend/cli.py`（组合根）+ `bin/zou-agent`
+
 ## 替换 CodeBuddy IDE 底层编程智能体（可一键还原）
 
 `zou-coding-agent` 实现了 CodeBuddy 内置 `@tencent-ai/agent-harness` 的 ACP v2 stdio 协议适配器（`backend/api/acp_harness.py` + `backend/acp_main.py`），并附带带回滚的切换脚本 `scripts/codebuddy_switch.py`。

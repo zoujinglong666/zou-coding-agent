@@ -4,7 +4,7 @@
 
 ## 结果
 
-- `python3 -X utf8 -m pytest -q`：**51 passed**（约 9s）
+- `python3 -X utf8 -m pytest -q`：**57 passed**（约 19s）
 - `python3 -X utf8 -m compileall -q backend`：通过
 - `node --check frontend/app.js`：语法通过
 - 真实 `python -m backend.main` 启动冒烟：`/api/health` 200、`/` 返回前端页面、`/static/app.js` 200、`/api/sessions` 200
@@ -49,6 +49,13 @@
 - 切换验收：`tests/test_codebuddy_switch.py` 验证 install → status → restore 往返、权限保持、幂等、备份篡改时拒绝还原
 - 本机只读检查：`status` 找到 CodeBuddy CN 1.122.1 的 harness 入口，`doctor` 握手 OK
 - 未在本机实际 `install`：当前 `.env` 的 DeepSeek API Key 为空，待用户填 Key 后执行 install 并重启 CodeBuddy IDE
+
+## CLI（zou-agent）
+
+- 入口：`backend/api/cli.py` + `backend/cli.py` + `bin/zou-agent`
+- 安装：`scripts/install_cli.py`（已实际安装到 `~/.local/bin/zou-agent`，`zou-agent --version` 验证通过）
+- 验收：`tests/test_cli.py`（一次性任务 + 终端审批 y/n、`-y` 自动批准、非交互默认拒绝、交互 REPL、安装/卸载与版本）
+- 默认状态库 `~/.zou-coding-agent/agent.sqlite`；配置优先级 环境变量 > 工程 `.env` > `~/.zou-coding-agent/.env` > 本仓库 `.env`
 
 ## 未覆盖 / 说明
 
