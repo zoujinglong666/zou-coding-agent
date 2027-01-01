@@ -7,49 +7,108 @@
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <div class="app">
-    <aside class="sidebar">
-      <div class="brand">
-        <div class="logo">Z</div>
-        <div>
-          <div class="brand-title">zou-coding-agent</div>
-          <div class="brand-sub">多智能体自主编码</div>
-        </div>
-      </div>
-
-      <form id="session-form" class="card">
-        <div class="card-title">新建会话</div>
-        <label>工作区路径
-          <input id="workspace" name="workspace_path" placeholder="/path/to/repo" required />
-        </label>
-        <label>标题（可选）
-          <input id="session-title" name="title" placeholder="例如：修复登录回归" />
-        </label>
-        <button type="submit" class="primary">创建会话</button>
-      </form>
-
-      <div class="section-label">会话列表</div>
-      <div id="session-list" class="session-list"></div>
-    </aside>
-
-    <main class="main">
-      <header class="topbar">
-        <div>
-          <div id="active-title" class="active-title">未选择会话</div>
-          <div id="active-workspace" class="active-workspace"></div>
-        </div>
-        <div class="conn" id="conn"><span class="dot"></span><span id="conn-text">未连接</span></div>
+  <div class="shell">
+    <aside class="rail rail-left">
+      <header class="masthead">
+        <div class="wordmark">zou<span>/</span>coding-agent</div>
+        <div class="tagline">多智能体自主编码工作台</div>
       </header>
 
-      <section id="timeline" class="timeline">
-        <div class="empty">在左侧创建或选择会话，然后输入任务目标。</div>
+      <section class="block">
+        <div class="block-head">
+          <span class="block-kicker">01</span>
+          <h2>新建会话</h2>
+        </div>
+        <form id="session-form" class="stack">
+          <label class="field">
+            <span>工作区路径</span>
+            <input id="workspace" name="workspace_path" placeholder="/path/to/repo" autocomplete="off" required />
+          </label>
+          <label class="field">
+            <span>会话标题（可选）</span>
+            <input id="session-title" name="title" placeholder="例如：修复登录回归" autocomplete="off" />
+          </label>
+          <p id="session-error" class="form-error" hidden></p>
+          <button type="submit" class="btn btn-solid">创建会话</button>
+        </form>
+      </section>
+
+      <section class="block session-block">
+        <div class="block-head">
+          <span class="block-kicker">02</span>
+          <h2>会话索引</h2>
+          <span id="session-count" class="count">0</span>
+        </div>
+        <div id="session-list" class="session-list"></div>
+      </section>
+
+      <footer class="rail-foot">
+        <span>v0.1 / LOCAL</span>
+        <span id="conn" class="conn"><span class="conn-mark"></span><span id="conn-text">未连接</span></span>
+      </footer>
+    </aside>
+
+    <main class="stage">
+      <header class="stage-head">
+        <div class="stage-title-wrap">
+          <h1 id="active-title">未选择会话</h1>
+          <div id="active-workspace" class="stage-path">选择一个本地仓库，输入任务目标开始</div>
+        </div>
+        <div class="stage-meta">
+          <span id="event-count">000 条事件</span>
+        </div>
+      </header>
+
+      <section id="timeline" class="timeline" aria-live="polite">
+        <div class="empty-state">
+          <div class="empty-index">00</div>
+          <div class="empty-title">等待指令</div>
+          <p>先在左侧填写仓库路径创建会话，再在底部输入一个可验证的编码目标。Agent 会自己拆解、修改并验证，危险操作会挂起等你确认。</p>
+        </div>
       </section>
 
       <form id="task-form" class="composer">
-        <textarea id="goal" rows="2" placeholder="输入编码任务目标，例如：给 utils.py 的 add 函数补参数校验并写单测"></textarea>
-        <button type="submit" class="primary">发送任务</button>
+        <div class="composer-label">TASK / 任务目标</div>
+        <div class="composer-row">
+          <textarea id="goal" rows="2" placeholder="例如：修复 calculator.divide 的除零问题并跑通测试"></textarea>
+          <button type="submit" class="btn btn-solid">发送任务</button>
+        </div>
+        <p id="task-error" class="form-error" hidden></p>
       </form>
     </main>
+
+    <aside class="rail rail-right">
+      <section class="block">
+        <div class="block-head">
+          <h2>运行单</h2>
+          <span id="run-status" class="status-chip status-idle">IDLE</span>
+        </div>
+        <div id="run-goal" class="run-goal">暂无运行中的任务</div>
+        <ol id="plan-list" class="plan-list"></ol>
+      </section>
+
+      <section class="block approvals-block">
+        <div class="block-head">
+          <h2>待确认操作</h2>
+          <span id="approval-count" class="count">0</span>
+        </div>
+        <div id="approval-list" class="approval-list">
+          <p class="muted">当前没有需要确认的操作。</p>
+        </div>
+      </section>
+
+      <section class="block notes-block">
+        <div class="block-head">
+          <h2>运行说明</h2>
+        </div>
+        <ul class="notes">
+          <li>文件读写限定在选定仓库内。</li>
+          <li>安全命令自动执行，危险命令挂起等你确认。</li>
+          <li>模型失败会明确提示原因，不用降级结果冒充答案。</li>
+          <li>所有事件写入 SQLite，可随时回放。</li>
+        </ul>
+      </section>
+    </aside>
   </div>
   <script src="/static/app.js"></script>
 </body>

@@ -1,8 +1,12 @@
 const state = {
   sessions: [],
   currentSessionId: null,
+  currentTaskId: null,
   source: null,
   lastEventId: 0,
+  eventCount: 0,
+  approvals: new Map(),
+  taskRefreshTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -16,10 +20,32 @@ function escapeHtml(text) {
     .replaceAll('"', "&quot;");
 }
 
+function pad(n, len = 3) {
+  return String(n).padStart(len, "0");
+}
+
+function clockTime(iso) {
+  try {
+    return new Date(iso).toLocaleTimeString("zh-CN", { hour12: false });
+  } catch {
+    return "";
+  }
+}
+
 function setConn(status, text) {
-  const el = $("conn");
-  el.className = "conn " + status;
+  $("conn").className = "conn " + status;
   $("conn-text").textContent = text;
+}
+
+function showFormError(id, message) {
+  const el = $(id);
+  if (!message) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  el.hidden = false;
+  el.textContent = message;
 }
 
 async function api(path, options = {}) {
@@ -31,7 +57,8 @@ async function api(path, options = {}) {
     let detail = res.statusText;
     try {
       const data = await res.json();
-      detail = data.detail || detail;
+      if (typeof data.detail === "string") detail = data.detail;
+      else if (data.detail) detail = JSON.stringify(data.detail);
     } catch {}
     throw new Error(detail);
   }
@@ -47,15 +74,180 @@ async function loadSessions() {
 }
 
 function renderSessions() {
+  $("session-count").textContent = String(state.sessions.length);
   const box = $("session-list");
   box.innerHTML = "";
-  for (const s of state.sessions) {
+  if (!state.sessions.length) {
+    const empty = document.createElement("div");
+    empty.className = "session-empty";
+    empty.textContent = "还没有会话。填写上方的仓库路径创建一个。";
+    box.appendChild(empty);
+    return;
+  }
+  state.sessions.forEach((s, idx) => {
     const btn = document.createElement("button");
+    btn.type = "button";
     btn.className = "session-item" + (s.id === state.currentSessionId ? " active" : "");
-    btn.innerHTML = `<span class="name">${escapeHtml(s.title)}</span><span class="path">${escapeHtml(s.workspace_path)}</span>`;
+    btn.innerHTML =
+      `<span class="session-index">${pad(idx + 1)}</span>` +
+      `<span><span class="session-name">${escapeHtml(s.title)}</span>` +
+      `<span class="session-path">${escapeHtml(s.workspace_path)}</span></span>`;
     btn.addEventListener("click", () => selectSession(s.id));
     box.appendChild(btn);
+  });
+}
+
+function resetTimeline() {
+  timeline.innerHTML =
+    '<div class="empty-state"><div class="empty-index">00</div>' +
+    '<div class="empty-title">等待指令</div>' +
+    "<p>登录已完成。在底部输入任务目标，事件会逐条落到这里。</p></div>";
+  state.eventCount = 0;
+  $("event-count").textContent = "000 条事件";
+}
+
+function setRunStatus(status, errorText = "") {
+  const el = $("run-status");
+  const map = {
+    idle: "IDLE",
+    pending: "QUEUED",
+    running: "RUNNING",
+    waiting_approval: "WAITING",
+    done: "DONE",
+    failed: "FAILED",
+    cancelled: "STOPPED",
+  };
+  el.className = "status-chip status-" + status;
+  el.textContent = map[status] || String(status).toUpperCase();
+  el.title = errorText || "";
+}
+
+function setRunGoal(goal) {
+  const el = $("run-goal");
+  if (!goal) {
+    el.className = "run-goal is-empty";
+    el.textContent = "暂无运行中的任务";
+    return;
   }
+  el.className = "run-goal";
+  el.textContent = goal;
+}
+
+function renderPlan(plan, taskStatus) {
+  const list = $("plan-list");
+  list.innerHTML = "";
+  if (!plan || !plan.length) return;
+  let activeMarked = false;
+  plan.forEach((item, idx) => {
+    let cls = "";
+    if (item.status === "done") cls = "done";
+    else if (taskStatus === "failed") cls = "failed";
+    else if (!activeMarked && (taskStatus === "running" || taskStatus === "waiting_approval")) {
+      cls = "active";
+      activeMarked = true;
+    }
+    const li = document.createElement("li");
+    li.className = "plan-row " + cls;
+    li.innerHTML =
+      `<span class="plan-mark"></span>` +
+      `<span><span class="plan-title">${pad(idx + 1, 2)} / ${escapeHtml(item.title)}</span>` +
+      `<span class="plan-inst">${escapeHtml(item.instruction)}</span></span>`;
+    list.appendChild(li);
+  });
+}
+
+function renderApprovalCount() {
+  $("approval-count").textContent = String(state.approvals.size);
+}
+
+function renderApprovals() {
+  const box = $("approval-list");
+  box.innerHTML = "";
+  renderApprovalCount();
+  if (!state.approvals.size) {
+    box.innerHTML = '<p class="muted">当前没有需要确认的操作。</p>';
+    return;
+  }
+  for (const approval of state.approvals.values()) {
+    box.appendChild(buildApprovalCard(approval));
+  }
+}
+
+function buildApprovalCard(approval) {
+  const card = document.createElement("div");
+  card.className = "approval-card";
+  card.dataset.approvalId = approval.id;
+  card.innerHTML =
+    `<div class="approval-head"><span>${escapeHtml(approval.tool_name)}</span><span>CONFIRM</span></div>` +
+    `<div class="approval-reason">${escapeHtml(approval.reason)}</div>` +
+    `<pre>${escapeHtml(JSON.stringify(approval.arguments, null, 2))}</pre>` +
+    '<div class="approval-actions">' +
+    '<button type="button" class="btn btn-accent" data-action="approve">批准执行</button>' +
+    '<button type="button" class="btn btn-quiet" data-action="reject">拒绝</button>' +
+    "</div>";
+  const actions = card.querySelector(".approval-actions");
+  const approveBtn = card.querySelector('[data-action="approve"]');
+  const rejectBtn = card.querySelector('[data-action="reject"]');
+  async function resolve(approved) {
+    approveBtn.disabled = true;
+    rejectBtn.disabled = true;
+    try {
+      await api(`/api/approvals/${encodeURIComponent(approval.id)}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({ approved }),
+      });
+      state.approvals.delete(approval.id);
+      const status = document.createElement("div");
+      status.className = "approval-status " + (approved ? "ok" : "err");
+      status.textContent = approved ? "已批准，正在继续执行。" : "已拒绝，Agent 会继续处理。";
+      actions.innerHTML = "";
+      actions.appendChild(status);
+      renderApprovalCount();
+      scheduleTaskRefresh();
+    } catch (err) {
+      actions.innerHTML = `<span class="approval-status err">操作失败：${escapeHtml(err.message)}</span>`;
+    }
+  }
+  approveBtn.addEventListener("click", () => resolve(true));
+  rejectBtn.addEventListener("click", () => resolve(false));
+  return card;
+}
+
+function scheduleTaskRefresh() {
+  if (!state.currentTaskId) return;
+  clearTimeout(state.taskRefreshTimer);
+  state.taskRefreshTimer = setTimeout(refreshTask, 120);
+}
+
+async function refreshTask() {
+  if (!state.currentTaskId) return;
+  try {
+    const task = await api(`/api/tasks/${encodeURIComponent(state.currentTaskId)}`);
+    setRunGoal(task.goal);
+    setRunStatus(task.status, task.error);
+    renderPlan(task.plan, task.status);
+  } catch {}
+}
+
+async function loadSessionContext(sessionId) {
+  state.currentTaskId = null;
+  state.approvals = new Map();
+  setRunGoal("");
+  setRunStatus("idle");
+  renderPlan([], "idle");
+  renderApprovals();
+  try {
+    const [tasks, pending] = await Promise.all([
+      api(`/api/sessions/${encodeURIComponent(sessionId)}/tasks`),
+      api(`/api/sessions/${encodeURIComponent(sessionId)}/approvals?status=pending`),
+    ]);
+    for (const approval of pending) state.approvals.set(approval.id, approval);
+    renderApprovals();
+    if (tasks.length) {
+      state.currentTaskId = tasks[tasks.length - 1].id;
+      await refreshTask();
+    }
+  } catch {}
 }
 
 function selectSession(id) {
@@ -64,8 +256,9 @@ function selectSession(id) {
   const session = state.sessions.find((s) => s.id === id);
   $("active-title").textContent = session ? session.title : id;
   $("active-workspace").textContent = session ? session.workspace_path : "";
-  timeline.innerHTML = "";
   renderSessions();
+  resetTimeline();
+  loadSessionContext(id);
   connectEvents();
 }
 
@@ -73,118 +266,190 @@ function connectEvents() {
   if (state.source) state.source.close();
   const id = state.currentSessionId;
   if (!id) return;
-  setConn("", "连接中…");
-  const source = new EventSource(`/api/events?session_id=${encodeURIComponent(id)}&after_id=${state.lastEventId}`);
+  setConn("", "连接中");
+  const source = new EventSource(
+    `/api/events?session_id=${encodeURIComponent(id)}&after_id=${state.lastEventId}`
+  );
   state.source = source;
   source.onopen = () => setConn("online", "实时");
-  source.onerror = () => setConn("error", "重连中…");
+  source.onerror = () => setConn("error", "重连中");
   source.onmessage = (msg) => {
     try {
       const ev = JSON.parse(msg.data);
       state.lastEventId = Math.max(state.lastEventId, ev.id || 0);
       appendEvent(ev);
+      handleRailEvent(ev);
     } catch (err) {
       console.error("bad event", err);
     }
   };
 }
 
-function clearEmpty() {
-  const empty = timeline.querySelector(".empty");
+function handleRailEvent(ev) {
+  const p = ev.payload || {};
+  switch (ev.type) {
+    case "task.started":
+      state.currentTaskId = ev.task_id;
+      setRunGoal(p.goal);
+      setRunStatus("running");
+      renderPlan([], "running");
+      scheduleTaskRefresh();
+      break;
+    case "plan.created":
+      renderPlan(p.plan || [], "running");
+      scheduleTaskRefresh();
+      break;
+    case "approval.requested":
+      setRunStatus("waiting_approval");
+      state.approvals.set(p.id, p);
+      renderApprovals();
+      break;
+    case "approval.resolved":
+      state.approvals.delete(p.approval_id);
+      renderApprovals();
+      setRunStatus("running");
+      scheduleTaskRefresh();
+      break;
+    case "agent.message":
+      scheduleTaskRefresh();
+      break;
+    case "task.completed":
+      setRunStatus("done");
+      scheduleTaskRefresh();
+      break;
+    case "task.failed":
+      setRunStatus("failed", p.error);
+      scheduleTaskRefresh();
+      break;
+    default:
+      break;
+  }
+}
+
+function resetEmptyIfNeeded() {
+  const empty = timeline.querySelector(".empty-state");
   if (empty) empty.remove();
 }
 
-function scrollBottom() {
-  timeline.scrollTop = timeline.scrollHeight;
-}
+function appendEvent(ev) {
+  resetEmptyIfNeeded();
+  const p = ev.payload || {};
+  const seq = ++state.eventCount;
+  $("event-count").textContent = pad(seq) + " 条事件";
 
-function addCard(html, classes = "") {
-  clearEmpty();
-  const div = document.createElement("div");
-  div.className = "event " + classes;
-  div.innerHTML = html;
-  timeline.appendChild(div);
-  scrollBottom();
-  return div;
+  const rendered = renderEvent(ev);
+  const row = document.createElement("article");
+  row.className = "event " + (rendered.cls || "");
+  row.innerHTML =
+    `<div class="ev-gutter"><span class="ev-seq">${pad(seq)}</span>` +
+    `<span class="ev-time">${escapeHtml(clockTime(ev.created_at))}</span></div>` +
+    `<div class="ev-body"><div class="ev-label"><span>${rendered.label}</span>${rendered.tag || ""}</div>` +
+    `<div class="ev-content">${rendered.body}</div></div>`;
+  timeline.appendChild(row);
+  timeline.scrollTop = timeline.scrollHeight;
 }
 
 function renderEvent(ev) {
   const p = ev.payload || {};
-  const time = new Date(ev.created_at).toLocaleTimeString();
   switch (ev.type) {
     case "session.created":
-      return { cls: "", html: `<div class="head"><span class="tag">会话创建</span><span>${time}</span></div><div class="content">工作区：${escapeHtml(p.workspace_path)}</div>` };
+      return {
+        cls: "",
+        label: "SESSION",
+        body: `工作区 ${escapeHtml(p.workspace_path)}`,
+      };
     case "task.started":
-      return { cls: "user", html: `<div class="head"><span class="tag">任务开始</span><span>${time}</span></div><div class="content">${escapeHtml(p.goal)}</div>` };
+      return {
+        cls: "is-user",
+        label: "TASK",
+        body: escapeHtml(p.goal),
+      };
     case "plan.created": {
       const items = (p.plan || [])
-        .map((s, i) => `<li><b>${i + 1}. ${escapeHtml(s.title)}</b><br/><span class="muted">${escapeHtml(s.instruction)}</span></li>`)
+        .map(
+          (s, i) =>
+            `<li><span class="plan-item-no">${pad(i + 1, 2)}</span><span>` +
+            `<span class="plan-item-title">${escapeHtml(s.title)}</span>` +
+            `<div class="plan-item-inst">${escapeHtml(s.instruction)}</div></span></li>`
+        )
         .join("");
-      return { cls: "", html: `<div class="head"><span class="tag">Planner · 计划</span><span>${time}</span></div><ol class="content">${items}</ol>` };
+      return {
+        cls: "is-plan",
+        label: "PLANNER / 计划",
+        tag: `<span class="ev-tag">${(p.plan || []).length} 步</span>`,
+        body: `<ul class="plan-items">${items}</ul>`,
+      };
     }
     case "agent.message":
-      return { cls: "", html: `<div class="head"><span class="tag">Agent 消息</span><span>${time}</span></div><div class="content"><span class="role">${escapeHtml(p.role)}</span>${escapeHtml(p.content)}</div>` };
+      return {
+        cls: "",
+        label: "AGENT MESSAGE",
+        tag: `<span class="ev-tag">${escapeHtml(p.role || "")}</span>`,
+        body: escapeHtml(p.content),
+      };
     case "tool.called":
-      return { cls: "", html: `<div class="head"><span class="tag">工具调用 · ${escapeHtml(p.tool)}</span><span>${time}</span></div><pre>${escapeHtml(JSON.stringify(p.arguments, null, 2))}</pre>` };
+      return {
+        cls: "",
+        label: `TOOL CALL / ${escapeHtml(p.tool)}`,
+        body: `<pre>${escapeHtml(JSON.stringify(p.arguments, null, 2))}</pre>`,
+      };
     case "tool.result":
-      return { cls: "", html: `<div class="head"><span class="tag">工具结果 · ${escapeHtml(p.tool)} ${p.ok ? '<span class="ok-text">✓</span>' : '<span class="err-text">✗</span>'}</span><span>${time}</span></div><pre>${escapeHtml(p.ok ? p.output : p.error)}</pre>` };
+      return {
+        cls: "",
+        label: `TOOL RESULT / ${escapeHtml(p.tool)}`,
+        tag: `<span class="ev-tag ${p.ok ? "ok" : "err"}">${p.ok ? "OK" : "ERR"}</span>`,
+        body: `<pre>${escapeHtml(p.ok ? p.output : p.error)}</pre>`,
+      };
+    case "approval.requested":
+      return {
+        cls: "is-approval",
+        label: "APPROVAL REQUIRED",
+        tag: '<span class="ev-tag accent">WAITING</span>',
+        body:
+          `<div>${escapeHtml(p.reason)}</div>` +
+          `<pre>${escapeHtml(JSON.stringify(p.arguments, null, 2))}</pre>` +
+          `<div class="muted" style="margin-top:7px">请在右侧「待确认操作」里批准或拒绝。</div>`,
+      };
     case "approval.resolved":
-      return { cls: "", html: `<div class="head"><span class="tag">审批已处理</span><span>${time}</span></div><div class="content">${p.approved ? '<span class="ok-text">已批准</span>' : '<span class="err-text">已拒绝</span>'} · ${escapeHtml(p.approval_id)}</div>` };
+      return {
+        cls: "",
+        label: "APPROVAL RESOLVED",
+        tag: `<span class="ev-tag ${p.approved ? "ok" : "err"}">${p.approved ? "APPROVED" : "REJECTED"}</span>`,
+        body: escapeHtml(p.approval_id),
+      };
     case "task.completed":
-      return { cls: "completed", html: `<div class="head"><span class="tag">任务完成</span><span>${time}</span></div><div class="content">${escapeHtml(p.answer)}</div>` };
+      return {
+        cls: "is-done",
+        label: "TASK COMPLETED",
+        tag: '<span class="ev-tag ok">DONE</span>',
+        body: escapeHtml(p.answer),
+      };
     case "task.failed":
-      return { cls: "failed", html: `<div class="head"><span class="tag">任务失败</span><span>${time}</span></div><div class="content err-text">${escapeHtml(p.error)}</div>` };
+      return {
+        cls: "is-failed",
+        label: "TASK FAILED",
+        tag: '<span class="ev-tag err">FAILED</span>',
+        body: escapeHtml(p.error),
+      };
     case "error":
-      return { cls: "failed", html: `<div class="head"><span class="tag">错误</span><span>${time}</span></div><div class="content err-text">${escapeHtml(p.message || JSON.stringify(p))}</div>` };
+      return {
+        cls: "is-failed",
+        label: "ERROR",
+        tag: '<span class="ev-tag err">ERR</span>',
+        body: escapeHtml(p.message || JSON.stringify(p)),
+      };
     default:
-      return { cls: "", html: `<div class="head"><span class="tag">${escapeHtml(ev.type)}</span><span>${time}</span></div><pre>${escapeHtml(JSON.stringify(p, null, 2))}</pre>` };
+      return {
+        cls: "",
+        label: escapeHtml(ev.type),
+        body: `<pre>${escapeHtml(JSON.stringify(p, null, 2))}</pre>`,
+      };
   }
-}
-
-function appendEvent(ev) {
-  if (ev.type === "approval.requested") {
-    renderApproval(ev);
-    return;
-  }
-  const { cls, html } = renderEvent(ev);
-  addCard(html, cls);
-}
-
-function renderApproval(ev) {
-  const p = ev.payload || {};
-  const time = new Date(ev.created_at).toLocaleTimeString();
-  const card = addCard(
-    `<div class="head"><span class="tag">需要确认 · ${escapeHtml(p.tool_name)}</span><span>${time}</span></div>
-     <div class="content">${escapeHtml(p.reason)}</div>
-     <pre>${escapeHtml(JSON.stringify(p.arguments, null, 2))}</pre>
-     <div class="approval-actions">
-       <button class="ok" data-action="approve">批准执行</button>
-       <button class="danger" data-action="reject">拒绝</button>
-     </div>`,
-    "approval"
-  );
-  const approveBtn = card.querySelector('[data-action="approve"]');
-  const rejectBtn = card.querySelector('[data-action="reject"]');
-  async function resolve(approved) {
-    approveBtn.disabled = true;
-    rejectBtn.disabled = true;
-    try {
-      await api(`/api/approvals/${encodeURIComponent(p.id)}/resolve`, {
-        method: "POST",
-        body: JSON.stringify({ approved }),
-      });
-      card.querySelector(".approval-actions").innerHTML =
-        `<span class="${approved ? "ok-text" : "err-text"}">${approved ? "已批准，继续执行…" : "已拒绝，Agent 将继续处理"}</span>`;
-    } catch (err) {
-      card.querySelector(".approval-actions").innerHTML = `<span class="err-text">操作失败：${escapeHtml(err.message)}</span>`;
-    }
-  }
-  approveBtn.addEventListener("click", () => resolve(true));
-  rejectBtn.addEventListener("click", () => resolve(false));
 }
 
 $("session-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  showFormError("session-error", "");
   const workspace_path = $("workspace").value.trim();
   const title = $("session-title").value.trim();
   if (!workspace_path) return;
@@ -200,14 +465,22 @@ $("session-form").addEventListener("submit", async (e) => {
     await loadSessions();
     selectSession(session.id);
   } catch (err) {
-    alert("创建会话失败：" + err.message);
+    showFormError("session-error", "创建失败：" + err.message);
   }
 });
 
 $("task-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  showFormError("task-error", "");
   const goal = $("goal").value.trim();
-  if (!goal || !state.currentSessionId) return;
+  if (!goal) {
+    showFormError("task-error", "请先填写任务目标。");
+    return;
+  }
+  if (!state.currentSessionId) {
+    showFormError("task-error", "请先在左侧创建或选择一个会话。");
+    return;
+  }
   const btn = e.target.querySelector("button");
   btn.disabled = true;
   try {
@@ -217,12 +490,15 @@ $("task-form").addEventListener("submit", async (e) => {
     });
     $("goal").value = "";
   } catch (err) {
-    alert("发送任务失败：" + err.message);
+    showFormError("task-error", "发送失败：" + err.message);
   } finally {
     btn.disabled = false;
   }
 });
 
 loadSessions().catch((err) => {
-  timeline.innerHTML = `<div class="empty">加载失败：${escapeHtml(err.message)}</div>`;
+  timeline.innerHTML =
+    '<div class="empty-state"><div class="empty-index">ERR</div>' +
+    '<div class="empty-title">加载失败</div>' +
+    `<p>${escapeHtml(err.message)}</p></div>`;
 });
